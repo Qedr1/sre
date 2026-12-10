@@ -339,8 +339,8 @@ read_host_settings() {
 }
 
 install_root_key() {
-    local public_key=$1 key_type key_data fingerprint
-    local directory=/root/.ssh file=/root/.ssh/authorized_keys
+    local public_key=$1 file=$2 key_type key_data fingerprint
+    local directory=${file%/*}
     local installed_fingerprints='' candidate="$scratch/root-authorized-keys"
 
     read -r key_type key_data _ <<< "$public_key"
@@ -370,23 +370,40 @@ install_root_key() {
 }
 
 configure_root_keys() {
-    local public_keys public_key
+    local file=/root/.ssh/authorized_keys
+    local public_keys public_key existing_keys
     install_packages openssh-client
+    if (( ! non_interactive )); then
+        if [[ -f $file ]] && existing_keys=$(ssh-keygen -E sha256 -lf "$file" 2>/dev/null); then
+            printf 'Existing root SSH keys:\n'
+            awk '{
+                fingerprint = $2
+                sub(/^[^ ]+ [^ ]+ /, "")
+                sub(/ \([^()]*\)$/, "")
+                gsub(/[[:cntrl:]]/, "?")
+                printf "  %s\n", ($0 == "no comment" ? fingerprint : $0)
+            }' <<< "$existing_keys"
+        else
+            printf 'No existing root SSH keys.\n'
+        fi
+    fi
+
     public_keys=$(timeout 10s ssh-add -L 2>/dev/null) || public_keys=
     if [[ -z $public_keys ]]; then
         if (( non_interactive )); then return; fi
-        printf 'Root SSH public key: '
+        printf 'Root SSH public key [Enter to skip]: '
         IFS= read -r public_keys || fail 'Could not read the public key.'
+        if [[ -z $public_keys ]]; then return; fi
     fi
     while IFS= read -r public_key; do
-        install_root_key "$public_key"
+        install_root_key "$public_key" "$file"
     done <<< "$public_keys"
 
     if (( non_interactive )); then return; fi
     printf 'Additional root SSH public key [Enter to skip]: '
     IFS= read -r public_key || fail 'Could not read the additional public key.'
     if [[ -n $public_key ]]; then
-        install_root_key "$public_key"
+        install_root_key "$public_key" "$file"
     fi
 }
 
@@ -906,7 +923,7 @@ configure_base_software() {
 }
 
 verify_network_settings() {
-    local key value actual
+    local profile=$1 key value actual
     local -a expected_fields actual_fields
     while IFS='=' read -r key value; do
         key=${key% }
@@ -917,7 +934,7 @@ verify_network_settings() {
             printf '%s returned %s, expected %s\n' "$key" "${actual_fields[*]}" "${expected_fields[*]}" >&2
             return 1
         fi
-    done < "$scratch/10-network.conf"
+    done < "$profile"
 
     local flag
     for flag in /proc/sys/net/ipv6/conf/*/disable_ipv6; do
@@ -926,17 +943,18 @@ verify_network_settings() {
 }
 
 configure_network() {
-    local config=/etc/sysctl.d/10-network.conf
-    local boot_override=/etc/sysctl.d/99-devhost-network.conf
-    local key previous
+    local config=/etc/sysctl.d/99-devhost-network.conf
+    local legacy_config=/etc/sysctl.d/10-network.conf
+    local profile="$scratch/${config##*/}" key previous
 
-    # Load the same settings after Debian's 50-default.conf at boot.
-    if [[ -e $boot_override || -L $boot_override ]]; then
-        [[ -L $boot_override && $(readlink -- "$boot_override") == 10-network.conf ]] ||
-            fail "Unexpected file at $boot_override."
+    if [[ -L $config ]]; then
+        [[ $(readlink -- "$config") == "${legacy_config##*/}" ]] ||
+            fail "Unexpected file at $config."
+    elif [[ -e $config && ! -f $config ]]; then
+        fail "Unexpected file at $config."
     fi
 
-    cat > "$scratch/10-network.conf" <<'SYSCTL'
+    cat > "$profile" <<'SYSCTL'
 net.ipv4.ip_forward = 1
 net.ipv6.conf.all.disable_ipv6 = 1
 net.ipv6.conf.default.disable_ipv6 = 1
@@ -951,12 +969,18 @@ SYSCTL
         key=${key% }
         previous=$(sysctl -n "$key")
         printf '%s = %s\n' "$key" "$previous"
-    done < "$scratch/10-network.conf" > "$scratch/network.previous"
-    if sysctl --load "$scratch/10-network.conf" && verify_network_settings; then
-        write_config "$config" 644 < "$scratch/10-network.conf"
-        if [[ ! -L $boot_override ]]; then
-            ln -s -- 10-network.conf "$boot_override"
+    done < "$profile" > "$scratch/network.previous"
+    if sysctl --load "$profile" && verify_network_settings "$profile"; then
+        # Match both generations of the old profile before replacing its alias.
+        if [[ -L $config && -f $legacy_config && ! -L $legacy_config ]] &&
+            { cmp -s -- "$legacy_config" "$profile" ||
+                cmp -s -- "$legacy_config" <(
+                    sed -e '/^net\.ipv4\.tcp_mtu_probing = 1$/d' \
+                        -e '/^net\.ipv4\.tcp_rmem = /i net.core.wmem_max = 33554432' "$profile"
+                ); }; then
+            mv -fT -- "$legacy_config" "$config"
         fi
+        write_config "$config" 644 < "$profile"
     else
         sysctl --load "$scratch/network.previous" ||
             fail 'Could not restore previous sysctl values.'
