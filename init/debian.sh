@@ -20,29 +20,32 @@ cleanup() {
 write_config() {
     local file=$1 mode=$2
 
-    pending_file=$(mktemp --tmpdir="$(dirname -- "$file")" .init-host.XXXXXXXX)
-    cat > "$pending_file"
+    pending_file=$(mktemp --tmpdir="$(dirname -- "$file")" .init-host.XXXXXXXX) || return
+    cat > "$pending_file" || return
     if [[ -f $file && ! -L $file ]] &&
         cmp -s -- "$pending_file" "$file" &&
         [[ $(stat -c '%u:%g:%a' -- "$file") == "0:0:$mode" ]]; then
-        rm -- "$pending_file"
+        rm -- "$pending_file" || return
     else
-        chown root:root -- "$pending_file"
-        chmod "$mode" -- "$pending_file"
-        mv -fT -- "$pending_file" "$file"
+        chown root:root -- "$pending_file" || return
+        chmod "$mode" -- "$pending_file" || return
+        mv -fT -- "$pending_file" "$file" || return
     fi
     pending_file=
 }
 
 validate_ssh_port() {
     local port=$1
-    if [[ ! $port =~ ^[1-9][0-9]{0,4}$ ]] || (( port > 65535 )); then
-        fail "Invalid SSH port: $port"
+    if [[ $port =~ ^[1-9][0-9]{0,4}$ ]] && (( port <= 65535 )); then
+        return 0
     fi
+    printf 'init-host: Invalid SSH port: %s\n' "$port" >&2
+    return 1
 }
 
 parse_args() {
     local usage="Usage: ${0##*/} [--ssh-port PORT] [--non-interactive]"
+    local port_specified=0
     if [[ $# -eq 1 && $1 == --help ]]; then
         printf '%s\n' "$usage"
         exit 0
@@ -51,8 +54,8 @@ parse_args() {
     while (( $# )); do
         case $1 in
             --ssh-port)
-                [[ $# -ge 2 && -z $ssh_port ]] || fail "$usage"
-                validate_ssh_port "$2"
+                [[ $# -ge 2 && $port_specified == 0 ]] || fail "$usage"
+                port_specified=1
                 ssh_port=$2
                 shift 2
                 ;;
@@ -66,7 +69,8 @@ parse_args() {
         esac
     done
     if (( non_interactive )); then
-        ssh_port=${ssh_port:-$default_ssh_port}
+        if (( ! port_specified )); then ssh_port=$default_ssh_port; fi
+        validate_ssh_port "$ssh_port" || exit 1
     fi
 }
 
@@ -316,40 +320,71 @@ install_packages() {
     fi
 }
 
-read_host_settings() {
-    local current_hostname label
-    local -a labels
-    if [[ -z $ssh_port ]]; then
-        printf 'SSH port [%s]: ' "$default_ssh_port"
-        IFS= read -r ssh_port || fail 'Could not read the SSH port.'
-        ssh_port=${ssh_port:-$default_ssh_port}
-        validate_ssh_port "$ssh_port"
-    fi
-    current_hostname=$(hostname)
-    printf 'Hostname [%s]: ' "$current_hostname"
-    IFS= read -r host_name || fail 'Could not read the hostname.'
-    if [[ -z $host_name ]]; then return; fi
-    [[ ${#host_name} -le 64 && $host_name != .* && $host_name != *. ]] ||
-        fail 'Enter a valid hostname of at most 64 characters.'
-    IFS=. read -r -a labels <<< "$host_name"
-    for label in "${labels[@]}"; do
-        [[ $label =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$ ]] ||
-            fail 'Enter a hostname made of valid DNS labels.'
+read_validated_input() {
+    local -n response=$1
+    local prompt=$2 default_value=$3 validate=$4
+    shift 4
+
+    while :; do
+        printf '%s' "$prompt"
+        IFS= read -r response || fail 'Could not read interactive input.'
+        response=${response:-$default_value}
+        if [[ -z $response ]] || "$validate" "$response" "$@"; then
+            return
+        fi
     done
 }
 
+read_ssh_port() {
+    if [[ -n $ssh_port ]] && validate_ssh_port "$ssh_port"; then return; fi
+    read_validated_input ssh_port "SSH port [$default_ssh_port]: " "$default_ssh_port" validate_ssh_port
+}
+
+validate_hostname() {
+    local name=$1 label
+    local -a labels
+    if [[ ${#name} -gt 64 || $name == .* || $name == *. ]]; then
+        printf 'init-host: Enter a valid hostname of at most 64 characters.\n' >&2
+        return 1
+    fi
+    IFS=. read -r -a labels <<< "$name"
+    for label in "${labels[@]}"; do
+        if [[ ! $label =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$ ]]; then
+            printf 'init-host: Enter a hostname made of valid DNS labels.\n' >&2
+            return 1
+        fi
+    done
+}
+
+read_host_settings() {
+    local current_hostname
+    read_ssh_port
+    current_hostname=$(hostname)
+    read_validated_input host_name "Hostname [$current_hostname]: " '' validate_hostname
+}
+
+validate_root_key() {
+    local public_key=$1 fingerprint_variable=$2 key_type key_data details parsed_fingerprint
+
+    read -r key_type key_data _ <<< "$public_key"
+    if [[ ! $key_type =~ ^(ssh-|ecdsa-|sk-)[a-zA-Z0-9@._+-]+$ ||
+        $key_type == *-cert-* || ! $key_data =~ ^[A-Za-z0-9+/]+={0,2}$ ]]; then
+        printf 'init-host: Paste one valid OpenSSH public key line.\n' >&2
+        return 1
+    fi
+    if ! details=$(ssh-keygen -E sha256 -lf /dev/stdin <<< "$public_key"); then
+        printf 'init-host: The public key could not be decoded.\n' >&2
+        return 1
+    fi
+    read -r _ parsed_fingerprint _ <<< "$details"
+    printf -v "$fingerprint_variable" '%s' "$parsed_fingerprint"
+}
+
 install_root_key() {
-    local public_key=$1 file=$2 key_type key_data fingerprint
+    local public_key=$1 fingerprint=$2 file=$3
     local directory=${file%/*}
     local installed_fingerprints='' candidate="$scratch/root-authorized-keys"
 
-    read -r key_type key_data _ <<< "$public_key"
-    [[ $key_type =~ ^(ssh-|ecdsa-|sk-)[a-zA-Z0-9@._+-]+$ &&
-        $key_type != *-cert-* && $key_data =~ ^[A-Za-z0-9+/]+={0,2}$ ]] ||
-        fail 'Paste one valid OpenSSH public key line.'
-    fingerprint=$(ssh-keygen -E sha256 -lf /dev/stdin <<< "$public_key") ||
-        fail 'The public key could not be decoded.'
-    read -r _ fingerprint _ <<< "$fingerprint"
     [[ ! -L $directory && ! -L $file && ( ! -e $file || -f $file ) ]] ||
         fail "Unexpected path at $directory or $file."
 
@@ -371,7 +406,7 @@ install_root_key() {
 
 configure_root_keys() {
     local file=/root/.ssh/authorized_keys
-    local public_keys public_key existing_keys
+    local public_keys public_key fingerprint existing_keys
     install_packages openssh-client
     if (( ! non_interactive )); then
         if [[ -f $file ]] && existing_keys=$(ssh-keygen -E sha256 -lf "$file" 2>/dev/null); then
@@ -389,21 +424,21 @@ configure_root_keys() {
     fi
 
     public_keys=$(timeout 10s ssh-add -L 2>/dev/null) || public_keys=
-    if [[ -z $public_keys ]]; then
-        if (( non_interactive )); then return; fi
-        printf 'Root SSH public key [Enter to skip]: '
-        IFS= read -r public_keys || fail 'Could not read the public key.'
-        if [[ -z $public_keys ]]; then return; fi
+    if [[ -n $public_keys ]]; then
+        while IFS= read -r public_key; do
+            validate_root_key "$public_key" fingerprint || fail 'Could not use a root SSH key from the agent.'
+            install_root_key "$public_key" "$fingerprint" "$file"
+        done <<< "$public_keys"
+    elif (( ! non_interactive )); then
+        read_validated_input public_key 'Root SSH public key [Enter to skip]: ' '' validate_root_key fingerprint
+        if [[ -z $public_key ]]; then return; fi
+        install_root_key "$public_key" "$fingerprint" "$file"
     fi
-    while IFS= read -r public_key; do
-        install_root_key "$public_key" "$file"
-    done <<< "$public_keys"
 
     if (( non_interactive )); then return; fi
-    printf 'Additional root SSH public key [Enter to skip]: '
-    IFS= read -r public_key || fail 'Could not read the additional public key.'
+    read_validated_input public_key 'Additional root SSH public key [Enter to skip]: ' '' validate_root_key fingerprint
     if [[ -n $public_key ]]; then
-        install_root_key "$public_key" "$file"
+        install_root_key "$public_key" "$fingerprint" "$file"
     fi
 }
 
@@ -694,38 +729,95 @@ SSH_CLIENT
 }
 
 verify_ssh_server_config() {
-    local effective
-    effective=$(sshd -T) || return 1
-    [[ $(awk '$1 == "port" { print $2 }' <<< "$effective") == "$ssh_port" ]] &&
-        grep -qx 'usepam yes' <<< "$effective" &&
-        grep -qx 'printmotd no' <<< "$effective" &&
-        grep -qx 'printlastlog no' <<< "$effective" &&
-        grep -qx 'allowagentforwarding yes' <<< "$effective" &&
-        grep -qx 'disableforwarding no' <<< "$effective" &&
-        grep -qx 'compression yes' <<< "$effective" &&
-        grep -qx 'clientaliveinterval 30' <<< "$effective" &&
-        grep -qx 'clientalivecountmax 3' <<< "$effective"
+    local effective=$1 ports setting
+    ports=$(awk '$1 == "port" { print $2 }' <<< "$effective")
+    if ! grep -Fxq -- "$ssh_port" <<< "$ports"; then
+        printf 'init-host: Port %s is missing from the effective SSH configuration.\n' "$ssh_port" >&2
+        return 1
+    fi
+    if ! grep -Eq "^listenaddress .*:$ssh_port$" <<< "$effective"; then
+        printf 'init-host: No SSH ListenAddress uses port %s.\n' "$ssh_port" >&2
+        return 1
+    fi
+    for setting in 'usepam yes' 'printmotd no' 'printlastlog no' 'allowagentforwarding yes' \
+        'disableforwarding no' 'compression yes' 'clientaliveinterval 30' 'clientalivecountmax 3'; do
+        if ! grep -Fxq -- "$setting" <<< "$effective"; then
+            printf 'init-host: Effective SSH configuration does not contain "%s".\n' "$setting" >&2
+            return 1
+        fi
+    done
+}
+
+ssh_service_listeners() {
+    local main_pid=$1
+    if [[ $main_pid != 0 ]]; then
+        ss -H -ltnp | awk -v owner="pid=$main_pid," 'index($0, owner) { print $4 }' | sort -u
+    fi
 }
 
 wait_for_ssh_listener() {
-    local end=$(( SECONDS + 10 )) listeners
+    local end=$(( SECONDS + 10 )) main_pid listeners
     while (( SECONDS < end )); do
-        listeners=$(ss -H -ltnp "sport = :$ssh_port") || return 1
-        if [[ $listeners == *'"sshd"'* ]]; then return 0; fi
+        main_pid=$(systemctl show --property=MainPID --value ssh.service) || return
+        listeners=$(ssh_service_listeners "$main_pid") || return
+        if grep -Eq ":$ssh_port$" <<< "$listeners"; then return 0; fi
         sleep 0.2
     done
+    printf 'init-host: ssh.service is not listening on port %s.\n' "$ssh_port" >&2
     return 1
 }
 
-configure_ssh_server() {
-    local file=/etc/ssh/sshd_config.d/10-devhost.conf
+restore_ssh_server_config() {
+    local status=$1 file=$2 backup=$3 previous_pid=$4 previous_listeners=$5 service_changed=$6
+    local restored_pid restored_listeners
 
-    mkdir -p /etc/ssh/sshd_config.d
-    if [[ -e $file ]]; then
-        cp -a -- "$file" "$scratch/sshd.conf"
+    if [[ -n $pending_file ]]; then
+        rm -f -- "$pending_file" || exit 2
     fi
-    write_config "$file" 644 <<SSH_SERVER
-Port $ssh_port
+    if [[ -e $backup || -L $backup ]]; then
+        mv -fT -- "$backup" "$file" || exit 2
+    else
+        rm -f -- "$file" || exit 2
+    fi
+    if (( service_changed )); then
+        if [[ $previous_pid == 0 ]]; then
+            systemctl stop ssh.service || exit 2
+        else
+            systemctl restart ssh.service || exit 2
+            restored_pid=$(systemctl show --property=MainPID --value ssh.service) || exit 2
+            restored_listeners=$(ssh_service_listeners "$restored_pid") || exit 2
+            if [[ $restored_pid == 0 || $restored_listeners != "$previous_listeners" ]]; then
+                printf 'init-host: Could not verify the previous SSH listeners.\n' >&2
+                exit 2
+            fi
+        fi
+    fi
+    printf 'init-host: Previous SSH configuration restored.\n' >&2
+    exit "$status"
+}
+
+apply_ssh_server_config() (
+    local file=/etc/ssh/sshd_config.d/10-devhost.conf backup=$scratch/sshd.conf
+    local previous_pid previous_listeners sockets settings candidate effective service_changed=0
+
+    previous_pid=$(systemctl show --property=MainPID --value ssh.service) || exit 1
+    previous_listeners=$(ssh_service_listeners "$previous_pid") || exit 1
+    sockets=$(ss -H -ltnp "sport = :$ssh_port") || exit 1
+    if [[ -n $sockets ]] && awk -v owner="pid=$previous_pid," \
+        '!index($0, owner) { foreign = 1 } END { exit !foreign }' <<< "$sockets"; then
+        printf 'init-host: TCP port %s is held outside ssh.service:\n%s\n' "$ssh_port" "$sockets" >&2
+        exit 1
+    fi
+
+    mkdir -p -- "${file%/*}" || exit 1
+    rm -f -- "$backup" || exit 1
+    if [[ -e $file || -L $file ]]; then
+        cp -aT -- "$file" "$backup" || exit 1
+    fi
+    trap 'restore_ssh_server_config "$?" "$file" "$backup" "$previous_pid" "$previous_listeners" "$service_changed"' EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    settings=$(cat <<'SSH_SERVER'
 UsePAM yes
 PrintMotd no
 PrintLastLog no
@@ -734,21 +826,49 @@ Compression yes
 ClientAliveInterval 30
 ClientAliveCountMax 3
 SSH_SERVER
-
-    if sshd -t && verify_ssh_server_config &&
-        systemctl enable --now ssh.service &&
-        systemctl reload ssh.service && wait_for_ssh_listener; then
-        return
+    ) || exit 1
+    candidate="Port $ssh_port"$'\n'"$settings"
+    if cmp -s -- "$file" <(printf '%s\n' "$settings") && effective=$(sshd -T) &&
+        grep -Fxq -- "port $ssh_port" <<< "$effective"; then
+        candidate=$settings
     fi
-
-    if [[ -f $scratch/sshd.conf ]]; then
-        cp -a -- "$scratch/sshd.conf" "$file"
-    else
-        rm -- "$file"
+    write_config "$file" 644 <<< "$candidate" || exit 1
+    effective=$(sshd -T) || exit 1
+    if [[ $candidate != "$settings" ]] &&
+        awk -v port="$ssh_port" '$1 == "port" && $2 == port { count++ } END { exit !(count > 1) }' <<< "$effective"; then
+        # The existing configuration already supplies this port.
+        write_config "$file" 644 <<< "$settings" || exit 1
+        effective=$(sshd -T) || exit 1
     fi
-    systemctl reload-or-restart ssh.service ||
-        fail 'Could not restore the previous SSH service configuration.'
-    fail "Could not activate SSH on port $ssh_port. Previous settings restored."
+    sshd -t && verify_ssh_server_config "$effective" || exit 1
+    if ! cmp -s -- "$backup" "$file" || ! grep -Eq ":$ssh_port$" <<< "$previous_listeners"; then
+        service_changed=1
+        if ! systemctl restart ssh.service; then
+            journalctl -b -u ssh.service -n 12 --no-pager >&2 || :
+            exit 1
+        fi
+    fi
+    wait_for_ssh_listener || exit 1
+    systemctl enable ssh.service || exit 1
+    trap - EXIT
+)
+
+configure_ssh_server() {
+    local status
+    while :; do
+        if apply_ssh_server_config; then return; else status=$?; fi
+        case $status in
+            1)
+                if (( non_interactive )); then
+                    fail "Could not apply SSH port $ssh_port."
+                fi
+                ssh_port=
+                read_ssh_port
+                ;;
+            2) fail 'Could not restore the previous SSH service configuration.' ;;
+            *) exit "$status" ;;
+        esac
+    done
 }
 
 verified_root_key_session() {
