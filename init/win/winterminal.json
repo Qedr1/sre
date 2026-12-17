@@ -1,0 +1,344 @@
+{
+    "$help": "https://aka.ms/terminal-documentation",
+    "$schema": "https://aka.ms/terminal-profiles-schema-preview",
+    "actions":
+    [
+        {
+            "command":
+            {
+                "action": "copy",
+                "singleLine": false
+            },
+            "id": "User.copy.644BA8F2"
+        },
+        {
+            "command":
+            {
+                "action": "newTab",
+                "index": 4
+            },
+            "id": "User.newTab.89E6CA61"
+        },
+        {
+            "command": "paste",
+            "id": "User.paste"
+        },
+        {
+            "command":
+            {
+                "action": "newTab",
+                "index": 2
+            },
+            "id": "User.newTab.CCE909E3"
+        },
+        {
+            "command": "find",
+            "id": "User.find"
+        },
+        {
+            "command":
+            {
+                "action": "splitPane",
+                "split": "auto",
+                "splitMode": "duplicate"
+            },
+            "id": "User.splitPane.A6751878"
+        },
+        {
+            "command":
+            {
+                "action": "newTab",
+                "index": 3
+            },
+            "id": "User.newTab.F4C304FB"
+        },
+        {
+            "command":
+            {
+                "action": "closeTab"
+            },
+            "id": "User.closeTab.0"
+        },
+        {
+            "command":
+            {
+                "action": "nextTab"
+            },
+            "id": "User.nextTab.0"
+        },
+        {
+            "command":
+            {
+                "action": "prevTab"
+            },
+            "id": "User.prevTab.0"
+        },
+        {
+            "command":
+            {
+                "action": "newWindow"
+            },
+            "id": "User.newWindow.5DEADB41"
+        }
+    ],
+    "alwaysShowNotificationIcon": false,
+    "copyFormatting": "none",
+    "copyOnSelect": true,
+    "defaultProfile": "{58f4a954-bb9e-4e60-93a8-f772594a50d2}",
+    "disableAnimations": false,
+    "disabledProfileSources":
+    [
+        "Windows.Terminal.Azure",
+        "Windows.Terminal.VisualStudio",
+        "Windows.Terminal.Wsl",
+        "Windows.Terminal.PowershellCore"
+    ],
+    "focusFollowMouse": true,
+    "keybindings":
+    [
+        {
+            "id": null,
+            "keys": "enter"
+        },
+        {
+            "id": null,
+            "keys": "ctrl+insert"
+        },
+        {
+            "id": null,
+            "keys": "ctrl+shift+c"
+        },
+        {
+            "id": null,
+            "keys": "ctrl+shift+2"
+        },
+        {
+            "id": null,
+            "keys": "ctrl+shift+5"
+        },
+        {
+            "id": null,
+            "keys": "ctrl+shift+4"
+        },
+        {
+            "id": null,
+            "keys": "ctrl+shift+t"
+        },
+        {
+            "id": null,
+            "keys": "ctrl+shift+1"
+        },
+        {
+            "id": "User.splitPane.A6751878",
+            "keys": "alt+shift+d"
+        },
+        {
+            "id": null,
+            "keys": "ctrl+shift+3"
+        },
+        {
+            "id": null,
+            "keys": "ctrl+tab"
+        },
+        {
+            "id": null,
+            "keys": "ctrl+shift+n"
+        },
+        {
+            "id": null,
+            "keys": "shift+insert"
+        },
+        {
+            "id": "User.closeTab.0",
+            "keys": "alt+w"
+        },
+        {
+            "id": null,
+            "keys": "ctrl+shift+v"
+        },
+        {
+            "id": "User.copy.644BA8F2",
+            "keys": "ctrl+c"
+        },
+        {
+            "id": null,
+            "keys": "ctrl+shift+tab"
+        },
+        {
+            "id": null,
+            "keys": "alt+1"
+        },
+        {
+            "id": null,
+            "keys": "alt+2"
+        },
+        {
+            "id": null,
+            "keys": "ctrl+shift+w"
+        },
+        {
+            "id": "User.find",
+            "keys": "ctrl+shift+f"
+        },
+        {
+            "id": "User.paste",
+            "keys": "ctrl+v"
+        },
+        {
+            "id": "User.prevTab.0",
+            "keys": "alt+left"
+        },
+        {
+            "id": "User.newTab.CCE909E3",
+            "keys": "alt+3"
+        },
+        {
+            "id": "User.closeTab.0",
+            "keys": "ctrl+w"
+        },
+        {
+            "id": "Terminal.OpenNewTabProfile0",
+            "keys": "alt+t"
+        },
+        {
+            "id": "Terminal.OpenNewTabProfile0",
+            "keys": "ctrl+t"
+        },
+        {
+            "id": "User.newTab.F4C304FB",
+            "keys": "alt+4"
+        },
+        {
+            "id": "User.newWindow.5DEADB41",
+            "keys": "ctrl+n"
+        },
+        {
+            "id": "User.newTab.89E6CA61",
+            "keys": "alt+5"
+        },
+        {
+            "id": "User.nextTab.0",
+            "keys": "alt+right"
+        }
+    ],
+    "launchMode": "default",
+    "minimizeToNotificationArea": false,
+    "newTabMenu":
+    [
+        {
+            "type": "remainingProfiles"
+        },
+        {
+            "allowEmpty": false,
+            "entries":
+            [
+                {
+                    "commandline": null,
+                    "name": null,
+                    "source": "Windows.Terminal.SSH",
+                    "type": "matchProfiles"
+                }
+            ],
+            "icon": "\ue969",
+            "inline": "auto",
+            "name": "SSH",
+            "type": "folder"
+        }
+    ],
+    "newTabPosition": "afterCurrentTab",
+    "profiles":
+    {
+        "defaults":
+        {
+            "colorScheme": "Y",
+            "font":
+            {
+                "face": "Monoid Nerd Font",
+                "size": 13
+            },
+            "opacity": 97,
+            "scrollbarState": "hidden",
+            "useAcrylic": false
+        },
+        "list":
+        [
+            {
+                "commandline": "C:\\msys64\\msys2_shell.cmd -defterm -no-start -ucrt64 -use-full-path -shell fish",
+                "cursorShape": "filledBox",
+                "guid": "{58f4a954-bb9e-4e60-93a8-f772594a50d2}",
+                "hidden": false,
+                "name": "fish",
+                "environment": { "MSYS": "enable_pcon" },
+                "startingDirectory": "~"
+            },
+            {
+                "guid": "{61c54bbd-c2c6-5271-96e7-009a87ff44bf}",
+                "hidden": false,
+                "name": "Windows PowerShell"
+            },
+            {
+                "guid": "{0caa0dad-35be-5f56-a8ff-afceeeaa6101}",
+                "hidden": false,
+                "name": "Command Prompt"
+            }
+        ]
+    },
+    "rendering.graphicsAPI": "direct3d11",
+    "schemes":
+    [
+        {
+            "background": "#0D0D17",
+            "black": "#4D4D4D",
+            "blue": "#3182E0",
+            "brightBlack": "#808080",
+            "brightBlue": "#6096FF",
+            "brightCyan": "#0AE78D",
+            "brightGreen": "#0AE78D",
+            "brightPurple": "#FF78A2",
+            "brightRed": "#F16D86",
+            "brightWhite": "#FFFFFF",
+            "brightYellow": "#FFFC67",
+            "cursorColor": "#0077FF",
+            "cyan": "#09C87A",
+            "foreground": "#BDBDBD",
+            "green": "#09CD7E",
+            "name": "Y",
+            "purple": "#FF2B6D",
+            "red": "#F12D52",
+            "selectionBackground": "#3074E8",
+            "white": "#FCFCFC",
+            "yellow": "#F5F17A"
+        }
+    ],
+    "tabWidthMode": "equal",
+    "theme": "BorderlessTheme",
+    "themes":
+    [
+        {
+            "name": "BorderlessTheme",
+            "tab":
+            {
+                "background": "#0D0D17FF",
+                "iconStyle": "hidden",
+                "showCloseButton": "activeOnly",
+                "unfocusedBackground": "#0D0D17FF"
+            },
+            "tabRow":
+            {
+                "background": "#0D0D17FF",
+                "unfocusedBackground": "#0D0D17FF"
+            },
+            "window":
+            {
+                "applicationTheme": "dark",
+                "experimental.rainbowFrame": false,
+                "frame": "#0D0D17FF",
+                "showWorkspacesButton": true,
+                "unfocusedFrame": "#0D0D17FF",
+                "useMica": false
+            }
+        }
+    ],
+    "useAcrylicInTabRow": false,
+    "warning.confirmOnClose": "never"
+}
